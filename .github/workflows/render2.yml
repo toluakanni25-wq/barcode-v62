@@ -1,0 +1,43 @@
+name: Render v6.2
+on: workflow_dispatch
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {i: 1, range: "0-357"}
+          - {i: 2, range: "358-715"}
+          - {i: 3, range: "716-1073"}
+          - {i: 4, range: "1074-1430"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - run: sudo apt-get update && sudo apt-get install -y libnss3 libdbus-1-3 libatk1.0-0 libasound2t64 libxrandr2 libxkbcommon-dev libxfixes3 libxcomposite1 libxdamage1 libatk-bridge2.0-0 libpango-1.0-0 libcairo2 libcups2
+      - run: unzip -q barcode_v6_2.zip -d proj
+      - name: Check this is the fixed version
+        run: |
+          grep -q "zFront: 8" proj/src/engine/kits/market70/scenes.tsx || (echo "WRONG ZIP - old version"; exit 1)
+          grep -q "0, -0.03, 40" proj/src/engine/kits/market70/scenes.tsx || (echo "WRONG ZIP - old version"; exit 1)
+      - run: cd proj && npm install
+      - run: cd proj && VIDEO=02_barcode_gum REMOTION_LOOK=full npx remotion render src/index.ts Video out/part${{ matrix.i }}.mp4 --frames=${{ matrix.range }} --codec h264 --concurrency=2 --gl=swangle --timeout=300000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part${{ matrix.i }}
+          path: proj/out/part${{ matrix.i }}.mp4
+  join:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: |
+          for i in 1 2 3 4; do echo "file 'parts/part$i/part$i.mp4'" >> list.txt; done
+          ffmpeg -f concat -safe 0 -i list.txt -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart barcode_v6_2_1080p.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: barcode_v6_2_1080p
+          path: barcode_v6_2_1080p.mp4
